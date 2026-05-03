@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Student List</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        #statusText {
+            transition: all 0.3s ease;
+            padding: 10px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body class="bg-light">
+
+<div class="container mt-5">
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="mb-0">Student List</h2>
+                <div>
+                    <button class="btn btn-primary shadow-sm" id="verifyBtn" onclick="identifyStudent()">Verify Fingerprint</button>
+                    <a th:href="@{/api}" class="btn btn-success shadow-sm">Add New Student</a>
+                </div>
+            </div>
+
+            <div id="statusText" class="text-center bg-white border mb-2" style="min-height: 50px; display: flex; align-items: center; justify-content: center;">
+                সিস্টেম প্রস্তুত। যাচাই করতে বাটনে ক্লিক করুন।
+            </div>
+        </div>
+    </div>
+
+    <div class="table-responsive shadow-sm rounded">
+        <table class="table table-bordered table-striped table-hover mb-0">
+            <thead class="table-dark">
+            <tr>
+                <th>#</th>
+                <th>Name</th>
+                <th>Address</th>
+            </tr>
+            </thead>
+
+            <tbody>
+            <tr th:each="student, stat : ${students}">
+                <td th:text="${stat.index + 1}"></td>
+                <td th:text="${student.name}"></td>
+                <td th:text="${student.address}"></td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(students)}">
+                <td colspan="3" class="text-center">No students found.</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+    async function identifyStudent() {
+        const status = document.getElementById('statusText');
+        const verifyBtn = document.getElementById('verifyBtn');
+
+        // ১. শুরুতে মেসেজ দিন
+        status.innerText = "দয়া করে রিডারে আঙুল রাখুন...";
+        status.className = "text-center bg-white border mb-2 text-warning fw-bold";
+        verifyBtn.disabled = true; // স্ক্যান চলাকালীন বাটন বন্ধ রাখা ভালো
+
+        try {
+            // ২. লোকাল হেল্পার থেকে স্ক্যান ডাটা নিন (Port 8085)
+            // এটি অপেক্ষা করবে যতক্ষণ না ইউজার আঙুল দিচ্ছে
+            const response = await fetch('http://localhost:8085/scan');
+            const template = await response.text();
+
+            if (template && template !== "NOT_FOUND" && template !== "ERROR") {
+                status.innerText = "স্ক্যান সফল! সার্ভারে যাচাই করা হচ্ছে...";
+                status.className = "text-center bg-white border mb-2 text-info fw-bold";
+
+                // ৩. স্প্রিং বুট সার্ভারে ডাটা পাঠানো
+                const verifyRes = await fetch('/api/identify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ template: template })
+                });
+
+                if (verifyRes.ok) {
+                    const student = await verifyRes.json();
+                    status.innerText = "অভিনন্দন! আপনাকে চেনা গেছে: " + student.name;
+                    status.className = "text-center bg-white border mb-2 text-success fw-bold";
+
+                    // সফল হলে ইউজারকে হাইলাইট করা বা অন্য কাজ এখানে করতে পারেন
+                } else {
+                    status.innerText = "দুঃখিত: ডাটাবেজে আপনার আঙুলের ছাপ মেলেনি।";
+                    status.className = "text-center bg-white border mb-2 text-danger fw-bold";
+                }
+            } else {
+                status.innerText = "ত্রুটি: সঠিক আঙুলের ছাপ পাওয়া যায়নি।";
+                status.className = "text-center bg-white border mb-2 text-danger fw-bold";
+            }
+        } catch (err) {
+            console.error(err);
+            status.innerText = "লোকাল হেল্পার কানেক্ট করা যাচ্ছে না! (Port 8085)";
+            status.className = "text-center bg-white border mb-2 text-danger fw-bold";
+        } finally {
+            verifyBtn.disabled = false; // কাজ শেষ হলে বাটন আবার চালু হবে
+        }
+    }
+</script>
+
+</body>
+</html>
