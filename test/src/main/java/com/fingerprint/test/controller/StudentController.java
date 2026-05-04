@@ -2,7 +2,6 @@ package com.fingerprint.test.controller;
 
 import com.fingerprint.test.entity.Student;
 import com.fingerprint.test.repo.StudentRepo;
-import com.zkteco.biometric.FingerprintSensorEx;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -26,10 +25,6 @@ public class StudentController {
 
     public StudentController(StudentRepo studentRepo) {
         this.studentRepo = studentRepo;
-        int ret = FingerprintSensorEx.Init();
-        if (ret == 0) {
-            System.out.println("SDK Initialized successfully in Controller");
-        }
     }
 
     @GetMapping("")
@@ -42,12 +37,11 @@ public class StudentController {
     public String saveStudent(@ModelAttribute Student student, Model model) {
         // ডাটাবেজে মাস্টার টেমপ্লেট সেভ হবে
 
-
         // StudentController এর saveStudent মেথডে
         student.setFingerprintTemplate(student.getFingerprintTemplate().replaceAll("\\s", ""));
         studentRepo.save(student);
 
-        return "redirect:/api/list" ;
+        return "redirect:/api/list";
     }
 
     @PostMapping("/identify")
@@ -62,7 +56,8 @@ public class StudentController {
 
         for (Student student : students) {
             String dbTemplate = student.getFingerprintTemplate();
-            if (dbTemplate == null || dbTemplate.isEmpty()) continue;
+            if (dbTemplate == null || dbTemplate.isEmpty())
+                continue;
 
             try {
                 URL url = new URL("http://localhost:8085/verify");
@@ -92,7 +87,6 @@ public class StudentController {
         }
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body("No duplicate found");
     }
-
 
     @GetMapping("/list")
     public String studentList(Model model) {

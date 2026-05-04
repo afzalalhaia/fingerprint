@@ -68,13 +68,6 @@
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
-		<dependency>
-			<groupId>com.zkteco</groupId>
-			<artifactId>zkfinger-reader</artifactId>
-			<version>1.0.0</version>
-			<scope>system</scope>
-			<systemPath>${project.basedir}/libs/ZKFingerReader.jar</systemPath>
-		</dependency>
 	</dependencies>
 
 	<build>
