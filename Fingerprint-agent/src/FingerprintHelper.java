@@ -1,14 +1,39 @@
 import com.zkteco.biometric.FingerprintSensorEx;
+
 import com.sun.net.httpserver.*;
+
 import java.io.*;
+
 import java.net.InetSocketAddress;
+
 import java.nio.charset.StandardCharsets;
+
 import java.awt.image.BufferedImage;
+
 import javax.imageio.ImageIO;
+
 import java.util.Base64;
 
+import java.util.concurrent.Executors;
+
+import java.util.concurrent.ScheduledExecutorService;
+
+import java.util.concurrent.ScheduledFuture;
+
+import java.util.concurrent.TimeUnit;
+
+
+
 public class FingerprintHelper {
+
     public static long devHandle = 0;
+
+    // ডিভাইস অফ হলে লুপ ভাঙার জন্য ফ্ল্যাগ
+    public static volatile boolean isDeviceActive = false;
+
+    private static ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+    private static ScheduledFuture<?> timeoutTask = null;
+
     public static byte[][] tempEnrolls = new byte[3][2048];
 
     public static int fpWidth = 0;
@@ -31,7 +56,6 @@ public class FingerprintHelper {
         }
     }
 
-    // স্মার্ট ডিভাইস অন
     public static boolean turnDeviceOn() {
         if (devHandle != 0)
             return true;
@@ -39,6 +63,8 @@ public class FingerprintHelper {
         devHandle = FingerprintSensorEx.OpenDevice(0);
         if (devHandle == 0)
             return false;
+
+        isDeviceActive = true; // ডিভাইস অন করার সময় ফ্ল্যাগ true
 
         byte[] paramValue = new byte[4];
         int[] size = new int[1];
@@ -52,16 +78,28 @@ public class FingerprintHelper {
         return true;
     }
 
-    // ডিভাইস অফ
     public static void turnDeviceOff() {
         if (devHandle != 0) {
+            isDeviceActive = false; // ডিভাইস অফ করার আগে ফ্ল্যাগ false করে দিলে লুপ ভেঙে যাবে
             FingerprintSensorEx.CloseDevice(devHandle);
             devHandle = 0;
             System.out.println("Device Closed/Off.");
         }
     }
 
-    // LED কন্ট্রোল
+    public static void startTimeout(int seconds) {
+        if (timeoutTask != null && !timeoutTask.isDone()) {
+            timeoutTask.cancel(false);
+        }
+
+        timeoutTask = scheduler.schedule(() -> {
+            if (devHandle != 0) {
+                System.out.println("Timeout reached. Shutting down device automatically...");
+                turnDeviceOff();
+            }
+        }, seconds, TimeUnit.SECONDS);
+    }
+
     public static void setLed(boolean isOn) {
         if (devHandle == 0)
             return;
@@ -104,7 +142,7 @@ public class FingerprintHelper {
                 int score = FingerprintSensorEx.DBMatch(devHandle, dbBlob, scannedBlob);
                 result = String.valueOf(score);
             }
-            turnDeviceOff();
+            startTimeout(60);
             exchange.sendResponseHeaders(200, result.length());
             try (OutputStream os = exchange.getResponseBody()) {
                 os.write(result.getBytes());
@@ -117,7 +155,9 @@ public class FingerprintHelper {
         public void handle(HttpExchange exchange) throws IOException {
             setupCORS(exchange);
             String query = exchange.getRequestURI().getQuery();
+            System.out.println("query = " + query);
             int step = Integer.parseInt(query.split("=")[1]);
+            System.out.println("step = " + step);
 
             if (!turnDeviceOn()) {
                 sendResponse(exchange, "{\"status\":\"FAILED\"}");
@@ -129,69 +169,81 @@ public class FingerprintHelper {
             int[] size = new int[] { 2048 };
 
             try {
-                // =========================================================
-                // হ্যাং সমাধানের ট্রিক: নতুন স্ক্যান শুরু করার আগে ৩০০ মিলিসেকেন্ড সেন্সরকে
-                // রেস্ট দেওয়া হচ্ছে
-                // এতে ভুল আঙুল তুলে নিলে সেন্সর আটকে যাবে না
-                // =========================================================
                 try {
                     Thread.sleep(300);
                 } catch (Exception e) {
                 }
 
-                // স্ক্যানের জন্য প্রস্তুত -> LED ON
                 setLed(true);
 
                 while (true) {
-                    if (FingerprintSensorEx.AcquireFingerprint(devHandle, imgBuffer, currentTemp, size) == 0) {
-
-                        // আঙুল পড়ামাত্রই LED OFF
+                    // চেক করবে টাইমআউটের কারণে ডিভাইস অফ হয়ে গেছে কি না
+                    if (!isDeviceActive) {
                         setLed(false);
-
-                        String imageBase64 = getImageBase64(imgBuffer, fpWidth, fpHeight);
-                        String currentTemplateBase64 = FingerprintSensorEx.BlobToBase64(currentTemp, size[0]);
-
-                        if (step > 1) {
-                            int score = FingerprintSensorEx.DBMatch(devHandle, tempEnrolls[step - 2], currentTemp);
-                            if (score <= 30) {
-                                String result = "{\"status\":\"WRONG_FINGER\", \"image\":\"" + imageBase64 + "\"}";
-                                sendResponse(exchange, result);
-                                return;
-                            }
-                        }
-
-                        tempEnrolls[step - 1] = currentTemp.clone();
-                        String result = "";
-
-                        if (step == 3) {
-                            byte[] masterTemplate = new byte[2048];
-                            if (FingerprintSensorEx.DBMerge(devHandle, tempEnrolls[0], tempEnrolls[1], tempEnrolls[2],
-                                    masterTemplate, size) == 0) {
-                                byte[] finalTemplate = new byte[size[0]];
-                                System.arraycopy(masterTemplate, 0, finalTemplate, 0, size[0]);
-                                String templateBase64 = FingerprintSensorEx.BlobToBase64(finalTemplate, size[0]);
-                                result = "{\"status\":\"ENROLL_SUCCESS\", \"template\":\"" + templateBase64
-                                        + "\", \"image\":\"" + imageBase64 + "\"}";
-                                turnDeviceOff(); // ৩য় ধাপ সফল হলে ডিভাইস অফ
-                            } else {
-                                result = "{\"status\":\"FAILED\"}";
-                            }
-                        } else {
-                            result = "{\"status\":\"STEP_SUCCESS\", \"image\":\"" + imageBase64
-                                    + "\", \"currentTemplate\":\"" + currentTemplateBase64 + "\"}";
-                        }
-                        sendResponse(exchange, result);
+                        sendResponse(exchange, "{\"status\":\"DEVICE_TIMEOUT\"}");
                         return;
                     }
+
+                    try {
+                        if (FingerprintSensorEx.AcquireFingerprint(devHandle, imgBuffer, currentTemp, size) == 0) {
+                            startTimeout(60);
+                            setLed(false);
+
+                            String imageBase64 = getImageBase64(imgBuffer, fpWidth, fpHeight);
+                            String currentTemplateBase64 = FingerprintSensorEx.BlobToBase64(currentTemp, size[0]);
+
+                            if (step > 1) {
+                                int score = FingerprintSensorEx.DBMatch(devHandle, tempEnrolls[step - 2], currentTemp);
+                                if (score <= 30) {
+                                    String result = "{\"status\":\"WRONG_FINGER\", \"image\":\"" + imageBase64 + "\"}";
+                                    sendResponse(exchange, result);
+                                    return;
+                                }
+                            }
+
+                            tempEnrolls[step - 1] = currentTemp.clone();
+                            String result = "";
+
+                            if (step == 3) {
+                                byte[] masterTemplate = new byte[2048];
+                                if (FingerprintSensorEx.DBMerge(devHandle, tempEnrolls[0], tempEnrolls[1], tempEnrolls[2],
+                                        masterTemplate, size) == 0) {
+                                    byte[] finalTemplate = new byte[size[0]];
+                                    System.arraycopy(masterTemplate, 0, finalTemplate, 0, size[0]);
+                                    String templateBase64 = FingerprintSensorEx.BlobToBase64(finalTemplate, size[0]);
+                                    result = "{\"status\":\"ENROLL_SUCCESS\", \"template\":\"" + templateBase64
+                                            + "\", \"image\":\"" + imageBase64 + "\"}";
+                                    turnDeviceOff();
+                                } else {
+                                    result = "{\"status\":\"FAILED\"}";
+                                }
+                            } else {
+                                result = "{\"status\":\"STEP_SUCCESS\", \"image\":\"" + imageBase64
+                                        + "\", \"currentTemplate\":\"" + currentTemplateBase64 + "\"}";
+                            }
+                            sendResponse(exchange, result);
+                            return;
+                        }
+                    } catch (Exception e) {
+                        // ডিভাইস হার্ডওয়্যার ডিসকানেক্ট বা অফ থাকলে এরর ধরবে
+                        if (!isDeviceActive) {
+                            setLed(false);
+                            sendResponse(exchange, "{\"status\":\"DEVICE_TIMEOUT\"}");
+                            return;
+                        }
+                    }
+
                     try {
                         Thread.sleep(100);
                     } catch (Exception e) {
                     }
                 }
+            } catch (IOException e) {
+                // ইউজার যদি মাঝপথে পেজ রিফ্রেশ বা বন্ধ করে দেয়
+                System.out.println("User left the page. Closing device.");
+                setLed(false);
+                turnDeviceOff();
             } catch (Exception e) {
-                // =========================================================
-                // সেফটি নেট: যদি কোনো কারণে কোড ক্র্যাশ করে, তবুও LED বা ডিভাইস আটকে থাকবে না
-                // =========================================================
                 setLed(false);
                 e.printStackTrace();
                 sendResponse(exchange, "{\"status\":\"FAILED\"}");
@@ -233,27 +285,51 @@ public class FingerprintHelper {
             try {
                 Thread.sleep(300);
             } catch (Exception e) {
-            } // হ্যাং প্রতিরোধ
+            }
 
             byte[] imgBuffer = new byte[fpWidth * fpHeight];
             byte[] template = new byte[2048];
             int[] size = new int[] { 2048 };
 
             setLed(true);
-            while (true) {
-                if (FingerprintSensorEx.AcquireFingerprint(devHandle, imgBuffer, template, size) == 0) {
-                    setLed(false);
-                    byte[] finalTemplate = new byte[size[0]];
-                    System.arraycopy(template, 0, finalTemplate, 0, size[0]);
-                    result = FingerprintSensorEx.BlobToBase64(finalTemplate, size[0]);
-                    break;
+            startTimeout(60); // স্ক্যানে টাইমআউট যুক্ত করা হলো
+
+            try {
+                while (true) {
+                    if (!isDeviceActive) {
+                        setLed(false);
+                        sendResponse(exchange, "{\"status\":\"DEVICE_TIMEOUT\"}");
+                        return;
+                    }
+
+                    try {
+                        if (FingerprintSensorEx.AcquireFingerprint(devHandle, imgBuffer, template, size) == 0) {
+                            setLed(false);
+                            byte[] finalTemplate = new byte[size[0]];
+                            System.arraycopy(template, 0, finalTemplate, 0, size[0]);
+                            result = FingerprintSensorEx.BlobToBase64(finalTemplate, size[0]);
+                            break;
+                        }
+                    } catch (Exception e) {
+                        if (!isDeviceActive) {
+                            setLed(false);
+                            sendResponse(exchange, "{\"status\":\"DEVICE_TIMEOUT\"}");
+                            return;
+                        }
+                    }
+
+                    try {
+                        Thread.sleep(100);
+                    } catch (Exception e) {
+                    }
                 }
-                try {
-                    Thread.sleep(100);
-                } catch (Exception e) {
-                }
+            } catch (IOException e) {
+                System.out.println("User left the page. Closing device.");
+                setLed(false);
+                turnDeviceOff();
+                return;
             }
-            turnDeviceOff();
+
             exchange.sendResponseHeaders(200, result.length());
             try (OutputStream os = exchange.getResponseBody()) {
                 os.write(result.getBytes());

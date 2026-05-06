@@ -154,13 +154,12 @@
     </div>
 
     <script>
-        // ভুল আঙুল দেওয়ার সময় বিপ সাউন্ড বাজানোর জন্য (ঐচ্ছিক)
         function playBeep() {
             try {
                 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
                 const oscillator = audioCtx.createOscillator();
                 oscillator.type = 'sine';
-                oscillator.frequency.setValueAtTime(800, audioCtx.currentTime); // High pitch for error
+                oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
                 oscillator.connect(audioCtx.destination);
                 oscillator.start();
                 oscillator.stop(audioCtx.currentTime + 0.3);
@@ -178,14 +177,16 @@
             const placeholder = document.getElementById('placeholder-icon');
 
             btn.disabled = true;
-            btn.innerText = "প্রসেসিং হচ্ছে...";
+            // বাটন ক্লিক করলে সবসময় ব্লু বাটন দেখাবে
+            btn.className = "btn btn-primary btn-lg px-5 shadow-sm";
+            btn.innerText = "ফিঙ্গারপ্রিন্ট নেওয়া হচ্ছে...";
             resetUI();
 
             for (let step = 1; step <= 3; step++) {
                 updateStepUI(step);
-                ins.innerText = `ধাপ ${step}: আপনার আঙুলটি মেশিনে রাখুন`;
+                ins.innerText = `ধাপ ${step}: আঙুল স্ক্যান করুন`;
                 ins.className = "text-primary fw-bold";
-                subIns.innerText = "মেশিনে আলো জ্বলে উঠলে আঙুল দিন...";
+                subIns.innerText = "সেন্সরে আঙুল রাখুন...";
 
                 let success = false;
                 while (!success) {
@@ -199,16 +200,29 @@
                             placeholder.style.display = "none";
                         }
 
-                        if (data.status === "WRONG_FINGER") {
-                            playBeep(); // বিপ সাউন্ড বাজাবে
-                            ins.innerText = "দুঃখিত! একই আঙুল ব্যবহার করুন";
+                        // ==========================================
+                        // নতুন লজিক: টাইমআউট হ্যান্ডেলিং
+                        // ==========================================
+                        if (data.status === "DEVICE_TIMEOUT") {
+                            playBeep();
+                            ins.innerText = "ডিভাইসের সময় শেষ, ডিভাইস অফ হয়ে গেছে!";
+                            ins.className = "text-warning fw-bold";
+                            subIns.innerText = "নতুন করে শুরু করতে নিচের বাটনে ক্লিক করুন।";
+                            btn.disabled = false;
+                            btn.innerText = "পুনরায় ফিঙ্গার দিন";
+                            btn.className = "btn btn-warning btn-lg px-5 shadow-sm"; // অরেঞ্জ কালার দিয়ে বোঝানো হলো
+                            resetUI();
+                            return; // লুপ থেকে বেরিয়ে যাও
+                        }
+                        else if (data.status === "WRONG_FINGER") {
+                            playBeep();
+                            ins.innerText = "ভুল হয়েছে! আগের আঙুলটি দিন";
                             ins.className = "text-danger fw-bold";
-                            subIns.innerText = "আবারও একই আঙুলটি মেশিনে দিন...";
-                            // success false থাকায় নিচে গিয়ে ১ সেকেন্ড পর অটোমেটিক আবার চেষ্টা করবে
+                            subIns.innerText = "একই আঙুলটি আবার স্ক্যান করুন...";
                         }
                         else if (step === 1 && data.currentTemplate) {
-                            ins.innerText = "ডাটাবেজে যাচাই করা হচ্ছে...";
-                            subIns.innerText = "অনুগ্রহ করে অপেক্ষা করুন...";
+                            ins.innerText = "চেক করা হচ্ছে...";
+                            subIns.innerText = "এই আঙুলটি আগে রেজিস্টার করা আছে কিনা দেখা হচ্ছে...";
 
                             let checkRes = await fetch('/api/identify', {
                                 method: 'POST',
@@ -218,11 +232,11 @@
 
                             if (checkRes.ok) {
                                 let existingStudent = await checkRes.json();
-                                ins.innerText = "এই আঙুলটি আগে থেকেই নিবন্ধিত আছে!";
+                                ins.innerText = "এই আঙুলটি আগেই রেজিস্টার করা হয়েছে!";
                                 ins.className = "text-danger fw-bold";
                                 subIns.innerHTML = `নাম: <b class="text-dark">${existingStudent.name}</b><br>ঠিকানা: ${existingStudent.address || 'N/A'}`;
                                 btn.disabled = false;
-                                btn.innerText = "আবার শুরু করুন";
+                                btn.innerText = "আবার চেষ্টা করুন";
                                 resetUI();
                                 return;
                             } else {
@@ -235,37 +249,35 @@
                         else if (data.status === "ENROLL_SUCCESS") {
                             success = true;
                             templateInput.value = data.template;
-                            ins.innerText = "এনরোলমেন্ট সফলভাবে সম্পন্ন!";
+                            ins.innerText = "ফিঙ্গারপ্রিন্ট সফলভাবে সংগ্রহ করা হয়েছে!";
                             ins.className = "text-success fw-bold";
-                            subIns.innerText = "এখন আপনি স্টুডেন্ট ডাটা সেভ করতে পারেন";
+                            subIns.innerText = "এখন তথ্য সেভ করতে নিচের বাটনে ক্লিক করুন";
                             saveBtn.disabled = false;
                             btn.disabled = false;
-                            btn.innerText = "পুনরায় এনরোল";
+                            btn.innerText = "রিসেট করুন";
                             btn.className = "btn btn-outline-secondary btn-sm px-4 mt-2";
                         }
 
-                        // ভুল আঙুল হলে ইউজারকে আঙুল তুলতে সময় দেওয়ার জন্য ১ সেকেন্ড অপেক্ষা করবে
                         if (!success) {
                             await new Promise(r => setTimeout(r, 1000));
                         }
 
                     } catch (e) {
-                        ins.innerText = "কানেকশন এরর!";
+                        ins.innerText = "সংযোগে সমস্যা হয়েছে!";
                         ins.className = "text-danger";
-                        subIns.innerText = "নিশ্চিত করুন FingerprintHelper চালু আছে";
+                        subIns.innerText = "FingerprintHelper চালু আছে কিনা দেখুন";
                         btn.disabled = false;
                         btn.innerText = "আবার চেষ্টা করুন";
                         return;
                     }
                 }
 
-                // ধাপ সফল হলে UI আপডেট
                 if (step < 3) {
                     markStepSuccess(step);
                     bar.style.width = (step * 33.33) + "%";
-                    ins.innerText = `ধাপ ${step} সম্পন্ন!`;
+                    ins.innerText = `ধাপ ${step} সফল হয়েছে!`;
                     ins.className = "text-success";
-                    subIns.innerText = "পরের ধাপের জন্য আঙুলটি তুলে আবার রাখুন";
+                    subIns.innerText = "আঙুল তুলে পুনরায় একই আঙুল দিন";
                     await new Promise(r => setTimeout(r, 1500));
                 } else if (step === 3) {
                     markStepSuccess(step);
