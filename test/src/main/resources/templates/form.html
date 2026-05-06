@@ -1,25 +1,53 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Professional Student Registration</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
-        body { background-color: #f4f7f6; }
-        .card { border-radius: 15px; border: none; }
-        .progress { border-radius: 10px; background-color: #e9ecef; }
+        body {
+            background-color: #f4f7f6;
+        }
+
+        .card {
+            border-radius: 15px;
+            border: none;
+        }
+
+        .progress {
+            border-radius: 10px;
+            background-color: #e9ecef;
+        }
+
         .step-circle {
-            width: 40px; height: 40px; border-radius: 50%;
-            background: #dee2e6; display: flex; align-items: center;
-            justify-content: center; font-weight: bold; margin: 0 auto 10px;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: #dee2e6;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            margin: 0 auto 10px;
             transition: all 0.3s ease;
         }
+
         /* !important যোগ করা হয়েছে CSS অগ্রাধিকার ঠিক রাখতে */
-        .active-step { background: #0d6efd !important; color: white !important; }
-        .success-step { background: #198754 !important; color: white !important; }
+        .active-step {
+            background: #0d6efd !important;
+            color: white !important;
+        }
+
+        .success-step {
+            background: #198754 !important;
+            color: white !important;
+        }
+
         #fingerprint-preview {
-            width: 150px; height: 180px;
+            width: 150px;
+            height: 180px;
             border: 3px solid #0d6efd;
             border-radius: 10px;
             background-color: #eee;
@@ -27,169 +55,185 @@
         }
     </style>
 </head>
+
 <body>
 
-<div class="container mt-5">
-    <div class="row justify-content-center">
-        <div class="col-md-11">
-            <div class="card shadow-lg">
-                <div class="card-header bg-dark text-white text-center py-3">
-                    <h4 class="mb-0">ছাত্র নিবন্ধন ও বায়োমেট্রিক এনরোলমেন্ট</h4>
-                </div>
+    <div class="container mt-5">
+        <div class="row justify-content-center">
+            <div class="col-md-11">
+                <div class="card shadow-lg">
+                    <div class="card-header bg-dark text-white text-center py-3">
+                        <h4 class="mb-0">ছাত্র নিবন্ধন ও বায়োমেট্রিক এনরোলমেন্ট</h4>
+                    </div>
 
-                <div class="card-body p-4">
-                    <div class="row align-items-center">
+                    <div class="card-body p-4">
+                        <div class="row align-items-center">
 
-                        <!-- Left Side: Form -->
-                        <div class="col-md-6 border-end">
-                            <form th:action="@{/api/save}" method="post" th:object="${student}" class="text-start">
-                                <input type="hidden" id="fingerTemplate" th:field="*{fingerprintTemplate}" />
+                            <!-- Left Side: Form -->
+                            <div class="col-md-6 border-end">
+                                <form th:action="@{/api/save}" method="post" th:object="${student}" class="text-start">
+                                    <input type="hidden" id="fingerTemplate" th:field="*{fingerprintTemplate}" />
 
+                                    <div class="mb-3">
+                                        <label class="form-label fw-bold">নাম</label>
+                                        <input type="text" th:field="*{name}" class="form-control form-control-lg"
+                                            placeholder="ছাত্রের নাম" required>
+                                    </div>
+
+                                    <div class="mb-3">
+                                        <label class="form-label fw-bold">ঠিকানা</label>
+                                        <input type="text" th:field="*{address}" class="form-control"
+                                            placeholder="ঠিকানা লিখুন">
+                                    </div>
+
+                                    <div class="d-grid gap-2 mt-4">
+                                        <button type="submit" class="btn btn-success btn-lg" id="saveBtn" disabled>
+                                            তথ্য সংরক্ষণ করুন
+                                        </button>
+                                        <a href="/api/list"
+                                            class="btn btn-link text-decoration-none text-muted">নিবন্ধিত তালিকা</a>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <!-- Right Side: Fingerprint Scan -->
+                            <div class="col-md-6 text-center">
                                 <div class="mb-3">
-                                    <label class="form-label fw-bold">নাম</label>
-                                    <input type="text" th:field="*{name}" class="form-control form-control-lg" placeholder="ছাত্রের নাম" required>
-                                </div>
-
-                                <div class="mb-3">
-                                    <label class="form-label fw-bold">ঠিকানা</label>
-                                    <input type="text" th:field="*{address}" class="form-control" placeholder="ঠিকানা লিখুন">
-                                </div>
-
-                                <div class="d-grid gap-2 mt-4">
-                                    <button type="submit" class="btn btn-success btn-lg" id="saveBtn" disabled>
-                                        তথ্য সংরক্ষণ করুন
-                                    </button>
-                                    <a href="/api/list" class="btn btn-link text-decoration-none text-muted">নিবন্ধিত তালিকা</a>
-                                </div>
-                            </form>
-                        </div>
-
-                        <!-- Right Side: Fingerprint Scan -->
-                        <div class="col-md-6 text-center">
-                            <div class="mb-3">
-                                <!-- ফিঙ্গারপ্রিন্ট ইমেজ এখানে দেখাবে -->
-                                <div id="img-container" style="min-height: 190px;">
-                                    <img id="fingerprint-preview" src="" alt="Fingerprint" style="display: none; margin: 0 auto;">
-                                    <div id="placeholder-icon" style="font-size: 100px; color: #ddd;">
-                                        <img th:src="@{img/fingerprint-icon.jpeg}" style="width: 120px; height: 150px; color: #ddd;">
+                                    <!-- ফিঙ্গারপ্রিন্ট ইমেজ এখানে দেখাবে -->
+                                    <div id="img-container" style="min-height: 190px;">
+                                        <img id="fingerprint-preview" src="" alt="Fingerprint"
+                                            style="display: none; margin: 0 auto;">
+                                        <div id="placeholder-icon" style="font-size: 100px; color: #ddd;">
+                                            <img th:src="@{img/fingerprint-icon.jpeg}"
+                                                style="width: 120px; height: 150px; color: #ddd;">
+                                        </div>
                                     </div>
                                 </div>
+
+                                <div id="instruction-box" class="mb-4">
+                                    <h5 id="instruction" class="text-secondary">এনরোলমেন্ট শুরু করতে বাটনে ক্লিক করুন
+                                    </h5>
+                                    <p id="sub-instruction" class="small text-muted">ডিভাইসটি পিসির সাথে সংযুক্ত রাখুন
+                                    </p>
+                                </div>
+
+                                <div class="d-flex justify-content-around mb-4">
+                                    <div>
+                                        <div id="step1-circle" class="step-circle">1</div>
+                                        <small>প্রথম</small>
+                                    </div>
+                                    <div>
+                                        <div id="step2-circle" class="step-circle">2</div>
+                                        <small>দ্বিতীয়</small>
+                                    </div>
+                                    <div>
+                                        <div id="step3-circle" class="step-circle">3</div>
+                                        <small>তৃতীয়</small>
+                                    </div>
+                                </div>
+
+                                <div class="progress mb-4" style="height: 12px;">
+                                    <div id="progBar" class="progress-bar progress-bar-striped progress-bar-animated"
+                                        role="progressbar" style="width: 0%">
+                                    </div>
+                                </div>
+
+                                <div class="mb-2">
+                                    <button type="button" class="btn btn-primary btn-lg px-5 shadow-sm" id="actionBtn"
+                                        onclick="startEnrollment()">
+                                        ফিঙ্গারপ্রিন্ট গ্রহণ করুন
+                                    </button>
+                                </div>
                             </div>
 
-                            <div id="instruction-box" class="mb-4">
-                                <h5 id="instruction" class="text-secondary">এনরোলমেন্ট শুরু করতে বাটনে ক্লিক করুন</h5>
-                                <p id="sub-instruction" class="small text-muted">ডিভাইসটি পিসির সাথে সংযুক্ত রাখুন</p>
-                            </div>
-
-                            <div class="d-flex justify-content-around mb-4">
-                                <div>
-                                    <div id="step1-circle" class="step-circle">1</div>
-                                    <small>প্রথম</small>
-                                </div>
-                                <div>
-                                    <div id="step2-circle" class="step-circle">2</div>
-                                    <small>দ্বিতীয়</small>
-                                </div>
-                                <div>
-                                    <div id="step3-circle" class="step-circle">3</div>
-                                    <small>তৃতীয়</small>
-                                </div>
-                            </div>
-
-                            <div class="progress mb-4" style="height: 12px;">
-                                <div id="progBar" class="progress-bar progress-bar-striped progress-bar-animated"
-                                     role="progressbar" style="width: 0%">
-                                </div>
-                            </div>
-
-                            <div class="mb-2">
-                                <button type="button" class="btn btn-primary btn-lg px-5 shadow-sm"
-                                        id="actionBtn" onclick="startEnrollment()">
-                                    ফিঙ্গারপ্রিন্ট গ্রহণ করুন
-                                </button>
-                            </div>
                         </div>
-
                     </div>
                 </div>
             </div>
         </div>
     </div>
-</div>
 
-<script>
-    async function startEnrollment() {
-        const ins = document.getElementById('instruction');
-        const subIns = document.getElementById('sub-instruction');
-        const bar = document.getElementById('progBar');
-        const btn = document.getElementById('actionBtn');
-        const templateInput = document.getElementById('fingerTemplate');
-        const saveBtn = document.getElementById('saveBtn');
-        const previewImg = document.getElementById('fingerprint-preview');
-        const placeholder = document.getElementById('placeholder-icon');
+    <script>
+        // ভুল আঙুল দেওয়ার সময় বিপ সাউন্ড বাজানোর জন্য (ঐচ্ছিক)
+        function playBeep() {
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = audioCtx.createOscillator();
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(800, audioCtx.currentTime); // High pitch for error
+                oscillator.connect(audioCtx.destination);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.3);
+            } catch (e) { }
+        }
 
-        btn.disabled = true;
-        btn.innerText = "প্রসেসিং হচ্ছে...";
-        resetUI();
+        async function startEnrollment() {
+            const ins = document.getElementById('instruction');
+            const subIns = document.getElementById('sub-instruction');
+            const bar = document.getElementById('progBar');
+            const btn = document.getElementById('actionBtn');
+            const templateInput = document.getElementById('fingerTemplate');
+            const saveBtn = document.getElementById('saveBtn');
+            const previewImg = document.getElementById('fingerprint-preview');
+            const placeholder = document.getElementById('placeholder-icon');
 
-        for (let step = 1; step <= 3; step++) {
-            updateStepUI(step);
-            ins.innerText = `ধাপ ${step}: আপনার আঙুলটি মেশিনে রাখুন`;
-            ins.className = "text-primary fw-bold";
-            subIns.innerText = "মেশিনে আলো জ্বলে উঠলে আঙুল দিন...";
+            btn.disabled = true;
+            btn.innerText = "প্রসেসিং হচ্ছে...";
+            resetUI();
 
-            let success = false;
-            while (!success) {
-                try {
-                    let res = await fetch(`http://localhost:8085/enroll-step?step=${step}`);
-                    let data = await res.json();
+            for (let step = 1; step <= 3; step++) {
+                updateStepUI(step);
+                ins.innerText = `ধাপ ${step}: আপনার আঙুলটি মেশিনে রাখুন`;
+                ins.className = "text-primary fw-bold";
+                subIns.innerText = "মেশিনে আলো জ্বলে উঠলে আঙুল দিন...";
 
-                    if (data.image) {
-                        previewImg.src = "data:image/jpeg;base64," + data.image;
-                        previewImg.style.display = "block";
-                        placeholder.style.display = "none";
-                    }
+                let success = false;
+                while (!success) {
+                    try {
+                        let res = await fetch(`http://localhost:8085/enroll-step?step=${step}`);
+                        let data = await res.json();
 
-                    // --- প্রথম ধাপে ডুপ্লিকেট চেক লজিক ---
-                    if (step === 1 && data.currentTemplate) {
-                        ins.innerText = "ডাটাবেজে যাচাই করা হচ্ছে...";
-
-                        let checkRes = await fetch('/api/identify', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ template: data.currentTemplate })
-                        });
-
-                        if (checkRes.ok) { // যদি ২০০ (OK) রেসপন্স আসে, মানে ডুপ্লিকেট পাওয়া গেছে
-                            let existingStudent = await checkRes.json();
-                            ins.innerText = "এই আঙুলটি আগে থেকেই নিবন্ধিত আছে!";
-                            ins.className = "text-danger fw-bold";
-                            subIns.innerHTML = `নাম: <b class="text-dark">${existingStudent.name}</b><br>ঠিকানা: ${existingStudent.address || 'N/A'}`;
-
-                            btn.disabled = false;
-                            btn.innerText = "আবার শুরু করুন";
-                            resetUI();
-                            return; // প্রসেস এখানেই শেষ, পরবর্তী ধাপে যাবে না
+                        if (data.image) {
+                            previewImg.src = "data:image/jpeg;base64," + data.image;
+                            previewImg.style.display = "block";
+                            placeholder.style.display = "none";
                         }
-                    }
-                    // --- ডুপ্লিকেট চেক শেষ ---
 
-                    if (data.status === "NOT_SAME_FINGER") {
-                        ins.innerText = "একই আঙুল ব্যবহার করুন!";
-                        ins.className = "text-danger fw-bold";
-                        subIns.innerText = "আবারও একই আঙুলটি মেশিনে দিন";
-                    }
-                    else if (data.status === "STEP_SUCCESS" || data.status === "ENROLL_SUCCESS") {
-                        success = true;
-                        markStepSuccess(step);
-                        bar.style.width = (step * 33.33) + "%";
+                        if (data.status === "WRONG_FINGER") {
+                            playBeep(); // বিপ সাউন্ড বাজাবে
+                            ins.innerText = "দুঃখিত! একই আঙুল ব্যবহার করুন";
+                            ins.className = "text-danger fw-bold";
+                            subIns.innerText = "আবারও একই আঙুলটি মেশিনে দিন...";
+                            // success false থাকায় নিচে গিয়ে ১ সেকেন্ড পর অটোমেটিক আবার চেষ্টা করবে
+                        }
+                        else if (step === 1 && data.currentTemplate) {
+                            ins.innerText = "ডাটাবেজে যাচাই করা হচ্ছে...";
+                            subIns.innerText = "অনুগ্রহ করে অপেক্ষা করুন...";
 
-                        if (step < 3) {
-                            ins.innerText = `ধাপ ${step} সম্পন্ন!`;
-                            ins.className = "text-success";
-                            subIns.innerText = "পরের ধাপের জন্য আঙুলটি তুলে আবার রাখুন";
-                            await new Promise(r => setTimeout(r, 1500));
-                        } else {
+                            let checkRes = await fetch('/api/identify', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ template: data.currentTemplate })
+                            });
+
+                            if (checkRes.ok) {
+                                let existingStudent = await checkRes.json();
+                                ins.innerText = "এই আঙুলটি আগে থেকেই নিবন্ধিত আছে!";
+                                ins.className = "text-danger fw-bold";
+                                subIns.innerHTML = `নাম: <b class="text-dark">${existingStudent.name}</b><br>ঠিকানা: ${existingStudent.address || 'N/A'}`;
+                                btn.disabled = false;
+                                btn.innerText = "আবার শুরু করুন";
+                                resetUI();
+                                return;
+                            } else {
+                                success = true;
+                            }
+                        }
+                        else if (data.status === "STEP_SUCCESS") {
+                            success = true;
+                        }
+                        else if (data.status === "ENROLL_SUCCESS") {
+                            success = true;
                             templateInput.value = data.template;
                             ins.innerText = "এনরোলমেন্ট সফলভাবে সম্পন্ন!";
                             ins.className = "text-success fw-bold";
@@ -199,40 +243,56 @@
                             btn.innerText = "পুনরায় এনরোল";
                             btn.className = "btn btn-outline-secondary btn-sm px-4 mt-2";
                         }
+
+                        // ভুল আঙুল হলে ইউজারকে আঙুল তুলতে সময় দেওয়ার জন্য ১ সেকেন্ড অপেক্ষা করবে
+                        if (!success) {
+                            await new Promise(r => setTimeout(r, 1000));
+                        }
+
+                    } catch (e) {
+                        ins.innerText = "কানেকশন এরর!";
+                        ins.className = "text-danger";
+                        subIns.innerText = "নিশ্চিত করুন FingerprintHelper চালু আছে";
+                        btn.disabled = false;
+                        btn.innerText = "আবার চেষ্টা করুন";
+                        return;
                     }
-                } catch (e) {
-                    ins.innerText = "কানেকশন এরর!";
-                    ins.className = "text-danger";
-                    subIns.innerText = "নিশ্চিত করুন FingerprintHelper চালু আছে";
-                    btn.disabled = false;
-                    btn.innerText = "আবার চেষ্টা করুন";
-                    return;
                 }
-                await new Promise(r => setTimeout(r, 500));
+
+                // ধাপ সফল হলে UI আপডেট
+                if (step < 3) {
+                    markStepSuccess(step);
+                    bar.style.width = (step * 33.33) + "%";
+                    ins.innerText = `ধাপ ${step} সম্পন্ন!`;
+                    ins.className = "text-success";
+                    subIns.innerText = "পরের ধাপের জন্য আঙুলটি তুলে আবার রাখুন";
+                    await new Promise(r => setTimeout(r, 1500));
+                } else if (step === 3) {
+                    markStepSuccess(step);
+                    bar.style.width = "100%";
+                }
             }
         }
-    }
 
-    function updateStepUI(step) {
-        document.getElementById(`step${step}-circle`).classList.add('active-step');
-    }
+        function updateStepUI(step) { document.getElementById(`step${step}-circle`).classList.add('active-step'); }
 
-    function markStepSuccess(step) {
-        const el = document.getElementById(`step${step}-circle`);
-        el.classList.remove('active-step');
-        el.classList.add('success-step');
-        el.innerHTML = "✓";
-    }
-
-    function resetUI() {
-        for(let i=1; i<=3; i++) {
-            const el = document.getElementById(`step${i}-circle`);
-            el.classList.remove('active-step', 'success-step');
-            el.innerHTML = i;
+        function markStepSuccess(step) {
+            const el = document.getElementById(`step${step}-circle`);
+            el.classList.remove('active-step');
+            el.classList.add('success-step');
+            el.innerHTML = "✓";
         }
-        document.getElementById('progBar').style.width = "0%";
-    }
-</script>
+
+        function resetUI() {
+            for (let i = 1; i <= 3; i++) {
+                const el = document.getElementById(`step${i}-circle`);
+                el.classList.remove('active-step', 'success-step');
+                el.innerHTML = i;
+            }
+            document.getElementById('progBar').style.width = "0%";
+        }
+    </script>
 
 </body>
+
 </html>

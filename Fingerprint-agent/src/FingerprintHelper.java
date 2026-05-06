@@ -16,38 +16,58 @@ public class FingerprintHelper {
 
     public static void main(String[] args) {
         FingerprintSensorEx.Init();
-        devHandle = FingerprintSensorEx.OpenDevice(0);
-        if (devHandle == 0) {
-            System.out.println("Device failed to open!");
-            return;
-        }
-
-        // fpWidth এবং fpHeight এর মান ডিভাইস থেকে নেওয়ার জন্য এই অংশটুকু যোগ করুন
-        byte[] paramValue = new byte[4];
-        int[] size = new int[1];
-        size[0] = 4;
-
-        // Width নেওয়া
-        FingerprintSensorEx.GetParameters(devHandle, 1, paramValue, size);
-        fpWidth = byteArrayToInt(paramValue);
-
-        // Height নেওয়া
-        size[0] = 4;
-        FingerprintSensorEx.GetParameters(devHandle, 2, paramValue, size);
-        fpHeight = byteArrayToInt(paramValue);
-
-        System.out.println("Width: " + fpWidth + ", Height: " + fpHeight);
 
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress(8085), 0);
             server.createContext("/enroll-step", new StepHandler());
             server.createContext("/scan", new ScanHandler());
-            server.createContext("/verify", new VerifyHandler()); // নতুন এন্ডপয়েন্ট
+            server.createContext("/verify", new VerifyHandler());
 
             server.setExecutor(null);
             server.start();
-            System.out.println("Helper running on 8085. Device Handle: " + devHandle);
-        } catch (Exception e) { e.printStackTrace(); }
+            System.out.println("Helper running on 8085. Device is currently OFF.");
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    // স্মার্ট ডিভাইস অন
+    public static boolean turnDeviceOn() {
+        if (devHandle != 0)
+            return true;
+
+        devHandle = FingerprintSensorEx.OpenDevice(0);
+        if (devHandle == 0)
+            return false;
+
+        byte[] paramValue = new byte[4];
+        int[] size = new int[1];
+        size[0] = 4;
+        FingerprintSensorEx.GetParameters(devHandle, 1, paramValue, size);
+        fpWidth = byteArrayToInt(paramValue);
+        size[0] = 4;
+        FingerprintSensorEx.GetParameters(devHandle, 2, paramValue, size);
+        fpHeight = byteArrayToInt(paramValue);
+        System.out.println("Device Opened/ON.");
+        return true;
+    }
+
+    // ডিভাইস অফ
+    public static void turnDeviceOff() {
+        if (devHandle != 0) {
+            FingerprintSensorEx.CloseDevice(devHandle);
+            devHandle = 0;
+            System.out.println("Device Closed/Off.");
+        }
+    }
+
+    // LED কন্ট্রোল
+    public static void setLed(boolean isOn) {
+        if (devHandle == 0)
+            return;
+        byte[] led = new byte[4];
+        led[0] = (byte) (isOn ? 1 : 0);
+        FingerprintSensorEx.SetParameters(devHandle, 102, led, 4);
     }
 
     public static int byteArrayToInt(byte[] bytes) {
@@ -66,25 +86,29 @@ public class FingerprintHelper {
                 exchange.sendResponseHeaders(405, -1);
                 return;
             }
+            if (!turnDeviceOn()) {
+                exchange.sendResponseHeaders(500, -1);
+                return;
+            }
 
             InputStream is = exchange.getRequestBody();
             String body = new String(is.readAllBytes(), StandardCharsets.UTF_8);
             String[] parts = body.split("\\|");
+            String result = "0";
 
-            String result = "0"; // Default score 0
             if (parts.length == 2) {
                 byte[] scannedBlob = new byte[2048];
                 byte[] dbBlob = new byte[2048];
                 FingerprintSensorEx.Base64ToBlob(parts[0].trim(), scannedBlob, 2048);
                 FingerprintSensorEx.Base64ToBlob(parts[1].trim(), dbBlob, 2048);
-
-                // লিনাক্সে DBMatch সরাসরি devHandle দিয়ে কল করা হচ্ছে
                 int score = FingerprintSensorEx.DBMatch(devHandle, dbBlob, scannedBlob);
                 result = String.valueOf(score);
             }
-
+            turnDeviceOff();
             exchange.sendResponseHeaders(200, result.length());
-            try (OutputStream os = exchange.getResponseBody()) { os.write(result.getBytes()); }
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(result.getBytes());
+            }
         }
     }
 
@@ -93,58 +117,88 @@ public class FingerprintHelper {
         public void handle(HttpExchange exchange) throws IOException {
             setupCORS(exchange);
             String query = exchange.getRequestURI().getQuery();
-            System.out.println( "Query = " + query);
             int step = Integer.parseInt(query.split("=")[1]);
-            System.out.println( "Step = " + step);
 
+            if (!turnDeviceOn()) {
+                sendResponse(exchange, "{\"status\":\"FAILED\"}");
+                return;
+            }
 
             byte[] imgBuffer = new byte[fpWidth * fpHeight];
             byte[] currentTemp = new byte[2048];
-            int[] size = new int[]{2048};
+            int[] size = new int[] { 2048 };
 
-            String result = "{\"status\":\"FAILED\"}";
+            try {
+                // =========================================================
+                // হ্যাং সমাধানের ট্রিক: নতুন স্ক্যান শুরু করার আগে ৩০০ মিলিসেকেন্ড সেন্সরকে
+                // রেস্ট দেওয়া হচ্ছে
+                // এতে ভুল আঙুল তুলে নিলে সেন্সর আটকে যাবে না
+                // =========================================================
+                try {
+                    Thread.sleep(300);
+                } catch (Exception e) {
+                }
 
-            byte[] led = new byte[4];
-            led[0] = 1; // LED ON
-            FingerprintSensorEx.SetParameters(devHandle, 102, led, 4);
+                // স্ক্যানের জন্য প্রস্তুত -> LED ON
+                setLed(true);
 
-            if (FingerprintSensorEx.AcquireFingerprint(devHandle, imgBuffer, currentTemp, size) == 0) {
-                led[0] = 0; // LED OFF
-                FingerprintSensorEx.SetParameters(devHandle, 102, led, 4);
+                while (true) {
+                    if (FingerprintSensorEx.AcquireFingerprint(devHandle, imgBuffer, currentTemp, size) == 0) {
 
-                String imageBase64 = getImageBase64(imgBuffer, fpWidth, fpHeight);
-                // বর্তমান স্ক্যান করা আঙুলের টেমপ্লেটকে Base64 এ রূপান্তর
-                String currentTemplateBase64 = FingerprintSensorEx.BlobToBase64(currentTemp, size[0]);
+                        // আঙুল পড়ামাত্রই LED OFF
+                        setLed(false);
 
-                if (step > 1) {
-                    int score = FingerprintSensorEx.DBMatch(devHandle, tempEnrolls[step - 2], currentTemp);
-                    if (score <= 30) {
-                        result = "{\"status\":\"NOT_SAME_FINGER\", \"image\":\"" + imageBase64 + "\"}";
+                        String imageBase64 = getImageBase64(imgBuffer, fpWidth, fpHeight);
+                        String currentTemplateBase64 = FingerprintSensorEx.BlobToBase64(currentTemp, size[0]);
+
+                        if (step > 1) {
+                            int score = FingerprintSensorEx.DBMatch(devHandle, tempEnrolls[step - 2], currentTemp);
+                            if (score <= 30) {
+                                String result = "{\"status\":\"WRONG_FINGER\", \"image\":\"" + imageBase64 + "\"}";
+                                sendResponse(exchange, result);
+                                return;
+                            }
+                        }
+
+                        tempEnrolls[step - 1] = currentTemp.clone();
+                        String result = "";
+
+                        if (step == 3) {
+                            byte[] masterTemplate = new byte[2048];
+                            if (FingerprintSensorEx.DBMerge(devHandle, tempEnrolls[0], tempEnrolls[1], tempEnrolls[2],
+                                    masterTemplate, size) == 0) {
+                                byte[] finalTemplate = new byte[size[0]];
+                                System.arraycopy(masterTemplate, 0, finalTemplate, 0, size[0]);
+                                String templateBase64 = FingerprintSensorEx.BlobToBase64(finalTemplate, size[0]);
+                                result = "{\"status\":\"ENROLL_SUCCESS\", \"template\":\"" + templateBase64
+                                        + "\", \"image\":\"" + imageBase64 + "\"}";
+                                turnDeviceOff(); // ৩য় ধাপ সফল হলে ডিভাইস অফ
+                            } else {
+                                result = "{\"status\":\"FAILED\"}";
+                            }
+                        } else {
+                            result = "{\"status\":\"STEP_SUCCESS\", \"image\":\"" + imageBase64
+                                    + "\", \"currentTemplate\":\"" + currentTemplateBase64 + "\"}";
+                        }
                         sendResponse(exchange, result);
                         return;
                     }
-                }
-
-                tempEnrolls[step - 1] = currentTemp.clone();
-
-                if (step == 3) {
-                    byte[] masterTemplate = new byte[2048];
-                    if (FingerprintSensorEx.DBMerge(devHandle, tempEnrolls[0], tempEnrolls[1], tempEnrolls[2], masterTemplate, size) == 0) {
-                        byte[] finalTemplate = new byte[size[0]];
-                        System.arraycopy(masterTemplate, 0, finalTemplate, 0, size[0]);
-                        String templateBase64 = FingerprintSensorEx.BlobToBase64(finalTemplate, size[0]);
-                        result = "{\"status\":\"ENROLL_SUCCESS\", \"template\":\"" + templateBase64 + "\", \"image\":\"" + imageBase64 + "\"}";
+                    try {
+                        Thread.sleep(100);
+                    } catch (Exception e) {
                     }
-                } else {
-                    // প্রথম ধাপের ক্ষেত্রে currentTemplate সহ রেসপন্স পাঠানো হচ্ছে
-                    result = "{\"status\":\"STEP_SUCCESS\", \"image\":\"" + imageBase64 + "\", \"currentTemplate\":\"" + currentTemplateBase64 + "\"}";
                 }
+            } catch (Exception e) {
+                // =========================================================
+                // সেফটি নেট: যদি কোনো কারণে কোড ক্র্যাশ করে, তবুও LED বা ডিভাইস আটকে থাকবে না
+                // =========================================================
+                setLed(false);
+                e.printStackTrace();
+                sendResponse(exchange, "{\"status\":\"FAILED\"}");
             }
-            sendResponse(exchange, result);
         }
     }
 
-    // বিটম্যাপ ইমেজ জেনারেট করার জন্য হেল্পার মেথড
     private static String getImageBase64(byte[] imageBuf, int width, int height) {
         try {
             BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_BYTE_GRAY);
@@ -170,32 +224,40 @@ public class FingerprintHelper {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
             setupCORS(exchange);
-            byte[] imgBuffer = new byte[640 * 480];
-            byte[] template = new byte[2048];
-            int[] size = new int[]{2048};
             String result = "NOT_FOUND";
+            if (!turnDeviceOn()) {
+                exchange.sendResponseHeaders(500, -1);
+                return;
+            }
 
-            byte[] led = new byte[4];
-            // 👉 STEP শুরু → LED ON
-            led[0] = 1;
-            FingerprintSensorEx.SetParameters(devHandle, 102, led, 4);
+            try {
+                Thread.sleep(300);
+            } catch (Exception e) {
+            } // হ্যাং প্রতিরোধ
 
+            byte[] imgBuffer = new byte[fpWidth * fpHeight];
+            byte[] template = new byte[2048];
+            int[] size = new int[] { 2048 };
+
+            setLed(true);
             while (true) {
                 if (FingerprintSensorEx.AcquireFingerprint(devHandle, imgBuffer, template, size) == 0) {
-
-                    // 👉 Finger captured → LED OFF
-                    led[0] = 0;
-                    FingerprintSensorEx.SetParameters(devHandle, 102, led, 4);
-
+                    setLed(false);
                     byte[] finalTemplate = new byte[size[0]];
                     System.arraycopy(template, 0, finalTemplate, 0, size[0]);
                     result = FingerprintSensorEx.BlobToBase64(finalTemplate, size[0]);
                     break;
                 }
-                try { Thread.sleep(100); } catch (Exception e) {}
+                try {
+                    Thread.sleep(100);
+                } catch (Exception e) {
+                }
             }
+            turnDeviceOff();
             exchange.sendResponseHeaders(200, result.length());
-            try (OutputStream os = exchange.getResponseBody()) { os.write(result.getBytes()); }
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(result.getBytes());
+            }
         }
     }
 
